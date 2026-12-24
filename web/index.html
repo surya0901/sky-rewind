@@ -15,17 +15,18 @@
       <p id="clock" class="clock"></p>
       <p id="ground" class="ground"></p>
       <details id="context" class="context" hidden><summary>Historical context</summary><p id="context-text"></p></details>
-      <p id="darksky-badge" class="darksky-badge" hidden>Dark-sky baseline · no artificial light</p>
+      <p id="darksky-badge" class="darksky-badge" hidden>Dark-sky baseline, no artificial light</p>
       <div class="title-actions">
         <button id="return-now" class="pill accent" hidden>Return to now</button>
         <button id="compare" class="pill accent">Compare tonight's sky</button>
         <button id="plan" class="pill">Plan an observation</button>
         <button id="explore" class="pill">Explore moments</button>
         <button id="explain-open" class="pill listen icon" aria-label="Narrate this sky" title="Narrate this sky"><svg viewBox="0 0 18 14" aria-hidden="true"><path d="M1 7h0M4.5 4v6M8 1.5v11M11.5 4v6M15 5.5v3" /></svg></button>
-        <button id="demo" class="pill accent" hidden>Take the sky tour · 80 sec</button>
+        <button id="demo" class="pill accent" hidden>Take the sky tour, 80 sec</button>
       </div>
     </header>
 
+    <p id="year" class="year" aria-hidden="true"><b id="year-number"></b><span id="year-unit"></span></p>
     <p id="caption" class="caption" aria-live="polite" hidden></p>
     <section id="finale" class="finale" hidden>
       <p>The night sky did not disappear.<br />It became harder to see.</p>
@@ -118,7 +119,7 @@
 
     <article id="lights" class="card lights" hidden aria-label="Modelled city glow">
       <button id="lights-close" class="x" aria-label="Close"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg></button>
-      <p class="eyebrow">Estimated artificial skyglow · educational model</p>
+      <p class="eyebrow">Estimated artificial skyglow, educational model</p>
       <div id="lights-seg" class="seg" role="radiogroup" aria-label="Sky brightness">
         <button role="radio" data-light="today" aria-checked="true">Tonight</button>
         <button role="radio" data-light="natural" aria-checked="false">Dark-sky baseline</button>
@@ -267,7 +268,7 @@
 
     <!-- moments -->
     <section id="sheet-moments" class="sheet" aria-label="Moments in the sky" hidden>
-      <button id="tour" class="pill wide accent">Take the sky tour · 80 sec</button>
+      <button id="tour" class="pill wide accent">Take the sky tour, 80 sec</button>
       <div id="moment-filters" class="filters" role="group" aria-label="Filter moments"></div>
       <div id="moments-list" class="moments-list"></div>
     </section>

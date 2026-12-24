@@ -113,8 +113,15 @@ const ERA_TEXT: Record<Era, [string, string]> = {
 // ---------------------------------------------------------------- boot
 // The standalone SkyRewind.html embeds its data; a server build loads it from /data.
 const EMBEDDED = (window as unknown as { __SKY_DATA__?: Record<string, string> }).__SKY_DATA__;
+/** Where the site is served from: "/" on its own domain, "/sky-rewind/" on GitHub Pages. */
+const ROOT = import.meta.env.BASE_URL;
 function asset(path: string): string {
-  return EMBEDDED?.[path] ?? path;
+  return EMBEDDED?.[path] ?? ROOT + path.slice(1);
+}
+if (!EMBEDDED && ROOT !== "/") {
+  const plain = window.fetch.bind(window);
+  window.fetch = (input: RequestInfo | URL, init?: RequestInit) =>
+    plain(typeof input === "string" && input.startsWith("/data/") ? ROOT + input.slice(1) : input, init);
 }
 if (EMBEDDED) {
   // decode embedded data in place (no network), so it also works where fetch of data: URLs is blocked
@@ -169,6 +176,9 @@ async function boot() {
   (window as unknown as Record<string, unknown>).skyrewind = { engine, app };
   app.start();
   document.getElementById("loading")!.remove();
+  // A link to a moment opens on tonight's sky and rewinds to it: /#halley1066
+  const linked = events.find((e) => `#${e.id}` === location.hash);
+  if (linked) window.setTimeout(() => app.goEvent(linked), 1400);
 }
 
 function poleCircle(ltp: LtpTable): THREE.Vector3[] {
@@ -358,6 +368,8 @@ class App {
     if (this.engine.slide === 0) this.engine.captureSlideAxis();
     const slideFrom = this.engine.slide;
     this.travel = { from, to, t: 0, dur, slideFrom, slideTo: slideFrom + sweep, target };
+    history.replaceState(null, "", target.event ? `#${target.event.id}` : location.pathname + location.search);
+    document.body.classList.toggle("travelling", span >= 1);
     if (span >= 1) this.sound.rewind(dur, dir);
     this.scene = target;
     this.picker?.set(target);
@@ -410,6 +422,8 @@ class App {
     const s = this.scene;
     this.current = derive(s);
     this.travel = null;
+    this.bigYear(s.year);
+    window.setTimeout(() => this.travel || document.body.classList.remove("travelling"), 1100);
     this.setUnit(unitFor(s.year));
     this.engine.resetSlide();
     this.prevSlide = 0;
@@ -439,6 +453,15 @@ class App {
       this.pendingTarget = null;
     });
   }
+  /** The year in large figures while the sky turns: "2,560" over "BCE". */
+  private bigYear(year: number) {
+    const [, number = "", unit = ""] = /^([\d.,]+)\s*(.*)$/.exec(formatYear(year)) ?? [];
+    const figure = document.getElementById("year-number")!;
+    figure.textContent = number;
+    // "299,000" needs smaller letters than "1066".
+    figure.style.fontSize = number.length > 5 ? `${5.4 / number.length}em` : "";
+    document.getElementById("year-unit")!.textContent = unit;
+  }
   pendingTarget: string | null = null;
   phoneOn = false;
   reticleTimer = 0;
@@ -454,6 +477,7 @@ class App {
       const s = Math.min(1, this.travel.t / this.travel.dur);
       p = this.interp(this.travel, ease(s));
       this.timeline.place(p.epoch);
+      this.bigYear(Math.round(p.epoch));
       nightLock = 1 - smooth(0.82, 1.0, s);
       // a sine ease: the sweep starts softly, glides, and slows into the new night without a lurch
       this.engine.slide = this.travel.slideFrom + (this.travel.slideTo - this.travel.slideFrom) * (0.5 - 0.5 * Math.cos(Math.PI * s));
@@ -831,7 +855,7 @@ class App {
         const today = s.year === here.year && s.month === here.month && s.day === here.day;
         // one practical line: Now, or the day, then the time people would read off a clock (or the sun)
         const day = isNow(s) ? "Now" : today ? (s.hour >= 17 || s.hour < 5 ? "Tonight" : "Today") : `${s.day} ${monthName(s.month)} ${y}`;
-        dateEl.textContent = `${day} · ${civil ?? `${formatHour(s.hour)} local solar time`}`;
+        dateEl.textContent = `${day}, ${civil ?? `${formatHour(s.hour)} local solar time`}`;
         dateEl.dataset.note = s.event ? cal : "";
       } else if (era === "deep") {
         dateEl.textContent = `${seasonName(s.month, s.place.lat)}, ${y}`;
@@ -841,8 +865,8 @@ class App {
         dateEl.dataset.note = "";
       }
       const sunTxt = era === "geologic" ? "" : sunAlt < -0.8 ? `Sun ${Math.round(-sunAlt)}° below the horizon` : `Sun ${Math.round(sunAlt)}° up`;
-      clockEl.textContent = era === "historical" ? sunTxt : `${formatHour(s.hour)} sun time${sunTxt ? ` · ${sunTxt}` : ""}`;
-      if (s.place.name === "Custom location") clockEl.textContent += ` · ${Math.abs(s.place.lat).toFixed(1)}° ${s.place.lat >= 0 ? "N" : "S"}, ${Math.abs(s.place.lon).toFixed(1)}° ${s.place.lon >= 0 ? "E" : "W"}`;
+      clockEl.textContent = era === "historical" ? sunTxt : `${formatHour(s.hour)} sun time${sunTxt ? `, ${sunTxt}` : ""}`;
+      if (s.place.name === "Custom location") clockEl.textContent += `, ${Math.abs(s.place.lat).toFixed(1)}° ${s.place.lat >= 0 ? "N" : "S"}, ${Math.abs(s.place.lon).toFixed(1)}° ${s.place.lon >= 0 ? "E" : "W"}`;
       // the two home actions, or a way back to the present after a Moment
       const live = isNow(s) && !s.event;
       const ret = document.getElementById("return-now")!;
@@ -1002,7 +1026,7 @@ class App {
     type Card = { title: string; meta: string; why: string; go: () => void };
     const fromEvent = (e: SkyEvent): Card => ({
       title: e.title,
-      meta: `${e.place} · ${e.year === 0 && e.month === 0 ? "Tonight" : e.month ? `${e.day ? `${e.day} ` : ""}${monthName(e.month)} ${formatYear(e.year)}` : formatYear(e.year)}`,
+      meta: `${e.place}, ${e.year === 0 && e.month === 0 ? "Tonight" : e.month ? `${e.day ? `${e.day} ` : ""}${monthName(e.month)} ${formatYear(e.year)}` : formatYear(e.year)}`,
       why: firstSentence(e.summary),
       go: () => {
         this.stopTour();
@@ -1014,12 +1038,12 @@ class App {
     const sections: [string, Card[]][] = [
       ["Tonight & upcoming", TONIGHT.map(byId).filter(keep).map(fromEvent)],
       ["Light pollution", this.momentFilter === "all" ? [
-        { title: "City glow vs dark sky", meta: "Princeton, New Jersey · Now", why: "Same place, same moment: see which stars the estimated city glow hides.", go: () => {
+        { title: "City glow vs dark sky", meta: "Princeton, New Jersey, Now", why: "Same place, same moment: see which stars the estimated city glow hides.", go: () => {
           this.stopTour();
           this.go({ place: home, ...nowAt(home) });
           window.setTimeout(() => this.setLights(true, "natural"), 1900);
         } },
-        { title: "Before electric light", meta: "Princeton, New Jersey · 1850", why: "Oil and gas lamps added almost no sky glow, so the Milky Way still arched over town.", go: () => {
+        { title: "Before electric light", meta: "Princeton, New Jersey, 1850", why: "Oil and gas lamps added almost no sky glow, so the Milky Way still arched over town.", go: () => {
           this.stopTour();
           this.go({ place: home, year: 1850, month: 11, day: 12, hour: 21 });
         } },
@@ -1065,7 +1089,7 @@ class App {
 
   private stopTour() {
     this.tourIndex = -1;
-    document.getElementById("tour")!.textContent = "Take the sky tour · 80 sec";
+    document.getElementById("tour")!.textContent = "Take the sky tour, 80 sec";
   }
 
   private tourStep(dt: number) {
@@ -1518,7 +1542,7 @@ class App {
       lab.textContent = `modelled visible catalogue stars (faintest magnitude ${lim(k).toFixed(1)})`;
       const cmp = document.createElement("span");
       cmp.className = "lc-cmp";
-      cmp.textContent = `Tonight ${n(1).toLocaleString()} · Dark-sky baseline ${n(0).toLocaleString()}. Same place, same time: the difference is artificial light.`;
+      cmp.textContent = `Tonight ${n(1).toLocaleString()}, Dark-sky baseline ${n(0).toLocaleString()}. Same place, same time: the difference is artificial light.`;
       count.append(big, lab, cmp);
     } else count.textContent = "Star counts appear at night.";
   }
@@ -2057,7 +2081,7 @@ class App {
   stopDemo() {
     this.demo = null;
     document.body.classList.remove("demo");
-    document.getElementById("demo")!.textContent = "Take the sky tour · 80 sec";
+    document.getElementById("demo")!.textContent = "Take the sky tour, 80 sec";
     document.getElementById("demo")!.hidden = true;
     document.getElementById("finale")!.hidden = true;
     document.getElementById("explain")!.hidden = true;

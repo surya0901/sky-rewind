@@ -4,6 +4,12 @@ Rewind the night sky to any place and moment in history. Stand at Giza while the
 builders watched Thuban circle the pole, watch the guest star of 1054 blaze in Taurus,
 or see the sky over the Yucatan on the night the dinosaurs ended.
 
+**[Open it in the browser](https://surya0901.github.io/sky-rewind/)**, or go straight to a moment:
+[Halley's comet in 1066](https://surya0901.github.io/sky-rewind/#halley1066),
+[the night of Chicxulub, 66 million years ago](https://surya0901.github.io/sky-rewind/#chicxulub).
+
+[![Halley's comet over England in April 1066](docs/sky.jpg)](https://surya0901.github.io/sky-rewind/#halley1066)
+
 HackPrinceton, Science + Discovery track.
 
 ## Run it

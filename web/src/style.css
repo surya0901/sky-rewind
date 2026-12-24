@@ -541,3 +541,13 @@ body.sheet-open .brief { opacity: 0; pointer-events: none; }
 .brief-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .brief .pill { justify-self: start; }
 @media (max-width: 720px) { .brief { left: 10px; right: 10px; width: auto; top: auto; max-height: 52vh; } }
+
+/* The year in large figures, only while the sky is on its way to another one. The story waits until it gets there. */
+.year { position: fixed; left: 0; right: 0; bottom: clamp(96px, 17vh, 190px); z-index: 3; margin: 0; text-align: center; pointer-events: none; font-family: var(--sans); color: #fff; opacity: 0; transition: opacity 0.6s; font-variant-numeric: tabular-nums; }
+.year { font-size: clamp(96px, 27vmin, 300px); }
+.year b { display: block; height: 0.86em; font-weight: 600; font-size: 1em; line-height: 0.86; letter-spacing: -0.065em; margin-left: -0.065em; text-shadow: 0 0 60px #0008; }
+.year span { display: block; margin-top: 10px; font-weight: 600; font-size: clamp(18px, 3.6vmin, 34px); letter-spacing: -0.01em; }
+.year span:empty { display: none; }
+body.travelling .year { opacity: 1; }
+#story { transition: opacity 0.6s, transform 0.6s; }
+body.travelling #story { opacity: 0; transform: translateY(24px); pointer-events: none; }

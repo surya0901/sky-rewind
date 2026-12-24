@@ -166,7 +166,7 @@ export function buildBrief(engine: SkyEngine, ctx: BriefContext, audience: Audie
 export function briefText(b: Brief): string {
   return [
     `SKY REWIND OBSERVATION BRIEF`,
-    `${b.place} · ${b.when} · ${AUD[b.audience]} · ${b.minutes} minutes`,
+    `${b.place}, ${b.when}, ${AUD[b.audience]}, ${b.minutes} minutes`,
     ``,
     `TARGETS`,
     ...b.targets.map((t, i) => `${i + 1}. ${t.name} (${t.kind}, magnitude ${t.mag.toFixed(1)}): ${Math.round(t.alt)}° up in the ${compass(t.az)}. ${t.window}. ${t.fact}`),
@@ -239,7 +239,7 @@ export function renderBrief(host: HTMLElement, b: Brief, hooks: BriefHooks) {
   x.setAttribute("aria-label", "Close");
   x.innerHTML = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>`;
   x.addEventListener("click", hooks.close);
-  host.append(x, el("p", "eyebrow", "Observation brief"), el("h2", "", `${b.place.split(",")[0]} · ${b.when}`));
+  host.append(x, el("p", "eyebrow", "Observation brief"), el("h2", "", `${b.place.split(",")[0]}, ${b.when}`));
 
   const pick = el("div", "brief-pick");
   pick.append(
@@ -266,7 +266,7 @@ export function renderBrief(host: HTMLElement, b: Brief, hooks: BriefHooks) {
   for (const t of b.targets) {
     const li = el("li");
     const btn = el("button", "brief-target");
-    btn.append(el("span", "bt-name", t.name), el("span", "bt-where", `${Math.round(t.alt)}° up · ${compass(t.az)} · mag ${t.mag.toFixed(1)}`), el("span", "bt-win", t.window));
+    btn.append(el("span", "bt-name", t.name), el("span", "bt-where", `${Math.round(t.alt)}° up, ${compass(t.az)}, mag ${t.mag.toFixed(1)}`), el("span", "bt-win", t.window));
     btn.title = "Show in the sky";
     btn.addEventListener("click", () => hooks.look(t.name));
     li.append(btn, el("p", "bt-fact", t.fact));
