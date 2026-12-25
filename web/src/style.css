@@ -551,3 +551,15 @@ body.sheet-open .brief { opacity: 0; pointer-events: none; }
 body.travelling .year { opacity: 1; }
 #story { transition: opacity 0.6s, transform 0.6s; }
 body.travelling #story { opacity: 0; transform: translateY(24px); pointer-events: none; }
+
+/* ------------------------------------------------ the journey: only the sky and the year */
+#journey-end { display: none; position: fixed; left: 50%; bottom: max(22px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 4; }
+body.journey .title, body.journey .dock, body.journey .sheet, body.journey #story { opacity: 0; pointer-events: none; visibility: hidden; }
+body.journey .year { opacity: 1; top: 50%; bottom: auto; transform: translateY(-50%); }
+body.journey .year span { position: absolute; left: 0; right: 0; top: 100%; }
+body.journey #journey-end { display: block; }
+body.journey .sky-labels { display: none; }
+.title-actions .pill { white-space: nowrap; }
+@media (max-width: 640px) {
+  .title-actions { flex-wrap: wrap; padding: 0 16px; }
+}

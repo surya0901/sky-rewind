@@ -4,11 +4,13 @@ Rewind the night sky to any place and moment in history. Stand at Giza while the
 builders watched Thuban circle the pole, watch the guest star of 1054 blaze in Taurus,
 or see the sky over the Yucatan on the night the dinosaurs ended.
 
-**[Open it in the browser](https://surya0901.github.io/sky-rewind/)**, or go straight to a moment:
-[Halley's comet in 1066](https://surya0901.github.io/sky-rewind/#halley1066),
-[the night of Chicxulub, 66 million years ago](https://surya0901.github.io/sky-rewind/#chicxulub).
+**[Open it in the browser](https://surya0901.github.io/sky-rewind/)**, or go straight to
+[a journey through time](https://surya0901.github.io/sky-rewind/#journey), ten thousand years back and ten thousand ahead without a stop, or to
+[Halley's comet in 1066](https://surya0901.github.io/sky-rewind/#halley1066).
 
-[![Halley's comet over England in April 1066](docs/sky.jpg)](https://surya0901.github.io/sky-rewind/#halley1066)
+[![Stars wheeling around the pole as the years roll by](docs/sky.jpg)](https://surya0901.github.io/sky-rewind/#journey)
+
+In the journey the stars wheel around the pole as in a long exposure, one way into the past and the other into the future. Precession and the motion of each star are computed for every frame, so the point they turn about wanders among the stars, as the real pole does.
 
 HackPrinceton, Science + Discovery track.
 

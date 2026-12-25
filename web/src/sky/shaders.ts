@@ -579,10 +579,11 @@ export const trailFrag = /* glsl */ `
   uniform sampler2D uCurrent;
   uniform sampler2D uHistory;
   uniform float uDecay;
+  uniform float uFade;       // a little is also taken off, so the last of a bright trail does not hang around
   varying vec2 vUv;
   void main() {
     vec3 cur = texture2D(uCurrent, vUv).rgb;
-    vec3 hist = texture2D(uHistory, vUv).rgb * uDecay * vec3(0.990, 0.995, 1.0);
+    vec3 hist = texture2D(uHistory, vUv).rgb * uDecay * vec3(0.990, 0.995, 1.0) - uFade;
     gl_FragColor = vec4(max(cur, hist), 1.0);
   }
 `;

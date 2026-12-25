@@ -99,6 +99,7 @@ export class SkyEngine {
   private lineMat: THREE.ShaderMaterial;
   private poleMat: THREE.ShaderMaterial;
   private domeMat: THREE.ShaderMaterial;
+  private dome: THREE.Mesh;
   readonly landscape = new Landscape();
   private cometGeo!: THREE.BufferGeometry;
   private flashEl: HTMLDivElement;
@@ -162,6 +163,8 @@ export class SkyEngine {
   /** extra rotation of the whole sky while time is rewinding: radians about slideAxis */
   slide = 0;
   slideAxis = new THREE.Vector3(0, 1, 0);
+  /** the faintest star that leaves a trail: more of them turn the sky into a long exposure */
+  streakCut = 2.3;
   /** 0..1 blue glow and brighter stars during the rewind */
   rewind = 0;
   private lastSlide = 0;
@@ -227,7 +230,8 @@ export class SkyEngine {
         uLight: { value: 0 }, uImpact: { value: 0 }, uImpactDir: { value: new THREE.Vector3(0, 0, -1) }, uRewind: { value: 0 }, uBelow: this.uBelow, uVeil: { value: 0 },
       },
     });
-    this.skyScene.add(new THREE.Mesh(new THREE.SphereGeometry(SKY_RADIUS * 1.2, 64, 32), this.domeMat));
+    this.dome = new THREE.Mesh(new THREE.SphereGeometry(SKY_RADIUS * 1.2, 64, 32), this.domeMat);
+    this.skyScene.add(this.dome);
 
     // ---- stars
     const n = catalog.count;
@@ -282,9 +286,12 @@ export class SkyEngine {
         for (let i = 0; i < src.length / size; i++) for (let e = 0; e < 2; e++) for (let c = 0; c < size; c++) out[(i * 2 + e) * size + c] = src[i * size + c];
         return out;
       };
-      // only the brightest stars streak, so the trails are a handful of ribbons and cheap to draw many times
+      // normally only the brightest stars streak (streakCut), a handful of ribbons that are cheap to draw many times
       const keep: number[] = [];
-      for (let i = 0; i < n; i++) if (mag[i] < 2.4) keep.push(i);
+      for (let i = 0; i < n; i++) if (mag[i] < 5.6) keep.push(i);
+      // brightest first, so the soft side passes can stop after the few stars that need them
+      keep.sort((a, b) => mag[a] - mag[b]);
+      const wide = keep.filter((i) => mag[i] < 2.4).length;
       const pick = (src: Float32Array, size: number) => {
         const out = new Float32Array(keep.length * size);
         keep.forEach((i, k) => out.set(src.subarray(i * size, i * size + size), k * size));
@@ -307,6 +314,9 @@ export class SkyEngine {
           uOff: { value: new THREE.Vector2() }, uMagCut: { value: 2.3 }, uWeight: { value: 1 },
         },
       });
+      const gWide = new THREE.BufferGeometry();
+      for (const [name, a] of Object.entries(g.attributes)) gWide.setAttribute(name, a);
+      gWide.setDrawRange(0, wide * 2);
       this.streaks = new THREE.LineSegments(g, this.streakMat);
       this.streaks.frustumCulled = false;
       this.streaks.visible = false;
@@ -317,7 +327,7 @@ export class SkyEngine {
       for (const [px, cut, w, ax] of [1, 2, 3, 5, 7].flatMap((p, i) => [-p, p].flatMap((q) => [0, 1].map((a) => [q, [2.3, 2.3, 1.6, 1.0, 0.4][i], [0.6, 0.38, 0.22, 0.11, 0.05][i], a])))) {
         const m = this.streakMat.clone();
         m.uniforms = { ...this.streakMat.uniforms, uOff: { value: new THREE.Vector2(0, px) }, uMagCut: { value: cut }, uWeight: { value: w } };
-        const l = new THREE.LineSegments(g, m);
+        const l = new THREE.LineSegments(gWide, m);
         l.frustumCulled = false;
         l.userData.px = px;
         l.userData.ax = ax;
@@ -519,7 +529,7 @@ export class SkyEngine {
     this.trailMat = new THREE.ShaderMaterial({
       vertexShader: quadVert,
       fragmentShader: trailFrag,
-      uniforms: { uCurrent: { value: null }, uHistory: { value: null }, uDecay: { value: 0 } },
+      uniforms: { uCurrent: { value: null }, uHistory: { value: null }, uFade: { value: 0 }, uDecay: { value: 0 } },
       depthTest: false,
       depthWrite: false,
     });
@@ -1214,10 +1224,11 @@ export class SkyEngine {
     const at = (f: number) => new THREE.Matrix3().setFromMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(q0.clone().slerp(q1, f)));
     const stepDecay = Math.pow(this.decay, 1 / K);
     this.streaks.visible = fresh && this.slide !== 0 && (K > 1 || moved > 0.002);
-    this.streakMat.uniforms.uStreak.value = this.streaks.visible ? 1 : 0;
+    this.streakMat.uniforms.uStreak.value = !this.streaks.visible ? 0 : this.streakCut > 3 ? 1.7 : 1;
+    this.streakMat.uniforms.uMagCut.value = this.streakCut;
     // while the sky wheels, the light travels along the continuous trails: the point sprites, which would
     // otherwise be stamped once per sub-step as a string of beads, fade out
-    this.starMat.uniforms.uMotion.value += (THREE.MathUtils.smoothstep(Math.abs(dSlide), 0.002, 0.012) - this.starMat.uniforms.uMotion.value) * (1 - Math.exp(-dt * 10));
+    this.starMat.uniforms.uMotion.value += (THREE.MathUtils.smoothstep(Math.abs(dSlide) / Math.max(dt, 1e-3), 0.12, this.streakCut > 3 ? 0.4 : 0.72) - this.starMat.uniforms.uMotion.value) * (1 - Math.exp(-dt * 10));
     for (const c of this.streaks.children) {
       const m = (c as THREE.LineSegments).material as THREE.ShaderMaterial;
       const px = c.userData.px as number;
@@ -1229,8 +1240,11 @@ export class SkyEngine {
     // only the trails are needed for the in-between sub-steps; the full sky is drawn once, on the last
     const kids = this.skyScene.children;
     const shown = kids.map((c) => c.visible);
+    // a long exposure also smears the Milky Way: drawn at every step, or its bright spots leave a row of stamps
+    const long = this.streakCut > 3 && this.rewind >= 0.5;
+    this.trailMat.uniforms.uFade.value = this.streakCut > 3 ? (dt * 0.16) / K : 0;
     for (let k = 1; k <= K; k++) {
-      if (K > 1) kids.forEach((c, i) => (c.visible = k === K ? shown[i] : c === this.streaks));
+      if (K > 1) kids.forEach((c, i) => (c.visible = k === K ? shown[i] : c === this.streaks || (long && c === this.dome)));
       const Mk = k === K ? s.frame.M : at(k / K);
       this.common.uM.value.copy(Mk);
       this.streakMat.uniforms.uMPrev.value.copy(prev);

@@ -73,7 +73,7 @@ export function formatYear(astroYear: number): string {
     return `${b >= 10000 ? b.toLocaleString("en-US") : b} BCE`;
   }
   if (y < 1000) return `${y} CE`;
-  return `${y}`;
+  return y >= 10000 ? y.toLocaleString("en-US") : `${y}`;
 }
 
 export function formatHour(h: number): string {

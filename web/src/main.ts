@@ -61,6 +61,11 @@ interface Params {
   paleo?: [number, number] | null; // where this spot sat, for ages over a million years
 }
 
+/** The journey: how far, how long it takes, how far the sky turns, how long a trail lasts. */
+const JOURNEY = { years: 10000, seconds: 20, bend: 1.6, turn: 3.6, trail: 0.75 };
+/** How fast the equinox runs along the ecliptic, in radians a year. */
+const PRECESSION = 2.438e-4;
+
 let PALEO: Paleo | null = null;
 let BORDERS: Borders | null = null;
 
@@ -179,6 +184,7 @@ async function boot() {
   // A link to a moment opens on tonight's sky and rewinds to it: /#halley1066
   const linked = events.find((e) => `#${e.id}` === location.hash);
   if (linked) window.setTimeout(() => app.goEvent(linked), 1400);
+  if (location.hash === "#journey") window.setTimeout(() => app.startJourney(), 900);
 }
 
 function poleCircle(ltp: LtpTable): THREE.Vector3[] {
@@ -346,8 +352,78 @@ class App {
     this.go({ place: home, ...nowAt(home) });
   }
 
+  // ------------------------------------------------------------ the journey
+  /**
+   * Back ten thousand years, forward ten thousand past today, and round again, without a stop. The stars turn
+   * about the pole as they do in a long exposure, against the clock into the past and with it into the future.
+   * Precession and each star's own motion are computed for every frame.
+   */
+  private journey: { t: number; pace: number; view: [number, number, number] } | null = null;
+
+  startJourney() {
+    if (this.journey) return;
+    if (this.demo) this.stopDemo();
+    this.stopTour();
+    this.endShow(false);
+    this.openSheet(null);
+    this.showInfo(null);
+    this.showStory(null);
+    this.engine.setMeteors(null);
+    this.engine.playBolide(null);
+    const place = this.scene.place;
+    this.travel = this.settle = null;
+    this.scene = { place, ...nowAt(place) };
+    this.current = derive(this.scene);
+    const view: [number, number, number] = [this.engine.yaw, this.engine.pitch, this.engine.fov];
+    this.journey = { t: 0, pace: 0, view };
+    this.engine.resetSlide();
+    this.prevSlide = 0;
+    this.engine.captureSlideAxis(place.lat);
+    // the pole in the middle of the picture, the horizon along the bottom
+    const alt = THREE.MathUtils.clamp(Math.abs(place.lat), 24, 48);
+    this.engine.lookAtAltAz(alt, place.lat >= 0 ? 0 : 180);
+    this.engine.fov = Math.min(100, alt * 2 + 5);
+    this.engine.streakCut = 5.5;
+    history.replaceState(null, "", "#journey");
+    document.body.classList.add("journey");
+  }
+
+  stopJourney() {
+    if (!this.journey) return;
+    const [yaw, pitch, fov] = this.journey.view;
+    this.journey = null;
+    document.body.classList.remove("journey");
+    const place = this.scene.place;
+    this.go({ place, ...nowAt(place) });
+    this.engine.streakCut = 2.3;
+    this.engine.fov = fov;
+    this.engine.lookAtAltAz((pitch * 180) / Math.PI, (-yaw * 180) / Math.PI);
+  }
+
+  private stepJourney(dt: number): Params {
+    const j = this.journey!;
+    // it sets off gently
+    j.pace = Math.min(1, j.pace + dt / 2.4);
+    j.t += dt * smooth(0, 1, j.pace);
+    const x = (TAU * j.t) / JOURNEY.seconds;
+    // a wave with slightly flat crests, so it lingers at both ends: 1 is the furthest past, -1 the furthest future
+    const f = (Math.sin(x) + Math.sin(3 * x) / 18) * (18 / 17);
+    const years = (JOURNEY.years * Math.sinh(JOURNEY.bend * f)) / Math.sinh(JOURNEY.bend);
+    const now = derive(this.scene);
+    // The hour angle follows the equinox, so the same stars stay up. What is left of precession is what it
+    // really does to a night: the point the sky turns about wanders among the stars.
+    const p: Params = { ...now, epoch: now.epoch - years, H: now.H - years * PRECESSION, bodies: null, jd: null, comets: [], minors: [] };
+    p.era = eraOf(p.epoch);
+    this.engine.slide = JOURNEY.turn * f;
+    this.bigYear(Math.round(p.epoch));
+    this.timeline.place(p.epoch);
+    this.current = p;
+    return p;
+  }
+
   // ------------------------------------------------------------ travel
   go(target: Scene) {
+    if (this.journey) return this.stopJourney();
     this.endShow(false);
     delete target.addDays;
     delete target.shiftDays;
@@ -367,7 +443,8 @@ class App {
     const dur = span < 1 ? 1.6 : Math.min(6.5, 4.6 + 0.3 * Math.log10(span + 1));
     if (this.engine.slide === 0) this.engine.captureSlideAxis();
     const slideFrom = this.engine.slide;
-    this.travel = { from, to, t: 0, dur, slideFrom, slideTo: slideFrom + sweep, target };
+    // whole turns only, wherever the sweep starts, so that it ends on the true sky
+    this.travel = { from, to, t: 0, dur, slideFrom, slideTo: Math.round((slideFrom + sweep) / TAU) * TAU, target };
     history.replaceState(null, "", target.event ? `#${target.event.id}` : location.pathname + location.search);
     document.body.classList.toggle("travelling", span >= 1);
     if (span >= 1) this.sound.rewind(dur, dir);
@@ -459,7 +536,7 @@ class App {
     const figure = document.getElementById("year-number")!;
     figure.textContent = number;
     // "299,000" needs smaller letters than "1066".
-    figure.style.fontSize = number.length > 5 ? `${5.4 / number.length}em` : "";
+    figure.style.fontSize = this.journey ? "0.9em" : number.length > 5 ? `${5.4 / number.length}em` : "";
     document.getElementById("year-unit")!.textContent = unit;
   }
   pendingTarget: string | null = null;
@@ -485,6 +562,9 @@ class App {
         this.arrive();
         p = this.current;
       }
+    } else if (this.journey) {
+      p = this.stepJourney(dt);
+      nightLock = smooth(0, 0.6, this.journey.pace);
     } else {
       if (this.playing) {
         this.scene.hour += (dt * 900) / 3600; // 15 minutes per second
@@ -515,12 +595,13 @@ class App {
     const speed = Math.abs(this.engine.slide - this.prevSlide) / Math.max(dt, 1e-3);
     this.prevSlide = this.engine.slide;
     const sliding = this.engine.slide !== 0;
-    const wantGlow = sliding ? Math.min(1, speed / (this.travel ? 0.8 : 1.1)) : 0;
+    const wantGlow = !sliding ? 0 : this.journey ? 0.56 * Math.min(1, speed * 1.4) : Math.min(1, speed / (this.travel ? 0.8 : 1.1));
     this.glow += (wantGlow - this.glow) * (1 - Math.exp(-dt * (wantGlow > this.glow ? 6 : 2.5)));
     if (this.glow < 0.004) this.glow = 0;
     this.engine.rewind = this.glow;
-    this.engine.trailBoost = 0.978 * Math.min(1, this.glow * 1.5);
-    this.engine.quiet = this.glow > 0.1 || this.travel ? 1 : 0;
+    // a trail lasts about a second in the journey, on every screen
+    this.engine.trailBoost = this.journey ? Math.exp(-dt / JOURNEY.trail) * smooth(0, 0.1, this.glow) : 0.978 * Math.min(1, this.glow * 1.5);
+    this.engine.quiet = this.glow > 0.1 || this.travel || this.journey ? 1 : 0;
     this.sound.scrub(this.travel ? 0 : this.glow);
     nightLock = Math.max(nightLock, Math.min(1, this.glow * 2));
     if (sliding) p = { ...p, bodies: null, jd: null, comets: [], minors: [] };
@@ -532,6 +613,8 @@ class App {
       latDeg: p.lat,
       precessionOff: p.era === "geologic",
     });
+    // the journey happens at night, whatever time it is now
+    if (this.journey) frame.sunWorld.lerp(new THREE.Vector3(0, -1, 0), nightLock).normalize();
     const sunAlt = THREE.MathUtils.radToDeg(Math.asin(frame.sunWorld.y));
     // the sky stays dark at every hour, as it is above the air, unless Daylight is switched on
     let day = this.daylight ? smooth(-14, 4, sunAlt) * (1 - nightLock) : 0;
@@ -555,7 +638,7 @@ class App {
     }
 
     // city glow, with the comparison card able to switch it to an earlier state
-    const lpNow = this.travel || sliding ? 0 : this.engine.landscape.info.lightPollution;
+    const lpNow = this.travel || this.journey || sliding ? 0 : this.engine.landscape.info.lightPollution;
     // the comparison card, when open, decides; otherwise the Layers choice: observed sky or dark-sky simulation
     const mode = !document.getElementById("lights")!.hidden ? this.lightMode : this.skyMode === "dark" ? "natural" : "today";
     const lpWant = lpNow * (mode === "natural" ? 0 : mode === "before" ? 0.04 : 1);
@@ -602,7 +685,7 @@ class App {
     if (this.liveTimer <= 0) {
       this.liveTimer = 20;
       const sc = this.scene;
-      if (!this.travel && !this.show && !this.demo && !this.playing && !sc.event && !sc.addDays && !sc.shiftDays && isNow(sc)) {
+      if (!this.travel && !this.journey && !this.show && !this.demo && !this.playing && !sc.event && !sc.addDays && !sc.shiftDays && isNow(sc)) {
         Object.assign(sc, nowAt(sc.place));
         this.current = derive(sc);
       }
@@ -1243,7 +1326,8 @@ class App {
     window.addEventListener("keydown", (e) => {
       const typing = ["INPUT", "SELECT", "TEXTAREA"].includes((e.target as HTMLElement).tagName);
       if (e.key === "Escape") {
-        if (this.demo) this.stopDemo();
+        if (this.journey) this.stopJourney();
+        else if (this.demo) this.stopDemo();
         else if (!document.getElementById("narrator")!.hidden) this.closeNarrator();
         else if (!document.getElementById("explain")!.hidden) document.getElementById("explain")!.hidden = true;
         else if (!document.getElementById("lights")!.hidden) this.setLights(false);
@@ -1752,6 +1836,8 @@ class App {
       window.setTimeout(wait, 300);
     });
     $("explore").addEventListener("click", () => this.openSheet(this.sheet === "moments" ? null : "moments"));
+    $("journey").addEventListener("click", () => this.startJourney());
+    $("journey-end").addEventListener("click", () => this.stopJourney());
     $("return-now").addEventListener("click", () => {
       const p = this.scene.place;
       this.stopTour();
