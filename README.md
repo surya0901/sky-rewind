@@ -19,7 +19,7 @@ The journey rests for five seconds at each sky, then the stars wheel around the 
 | 12,000 BCE | Vega | 3.5° |
 | 7500 | Alderamin | 1.9° |
 
-Precession and the motion of each star are computed for every frame, so the point the stars turn about wanders among them, as the real pole does.
+A long exposure shows far more than the eye, so the journey goes down to magnitude 10: about 330,000 real stars. The same ones appear when you zoom in. Precession and the motion of each star are computed for every frame, so the point the stars turn about wanders among them, as the real pole does.
 
 HackPrinceton, Science + Discovery track.
 
@@ -140,11 +140,12 @@ provider string; for a sponsor's OpenAI-compatible gateway use `openai:<model>` 
 | Data | Source | Licence |
 |---|---|---|
 | Stars to magnitude 7.2, names, designations | d3-celestial (Hipparcos-based) | BSD-3 |
+| 309,370 fainter stars, magnitude 6.2 to 10, each with its own motion (`deep.bin`) | [AT-HYG 3.2](https://codeberg.org/astronexus/athyg) by David Nash, which joins Tycho-2, Gaia DR3 and Hipparcos; packed by `scripts/build_deep.py` | CC BY-SA 4.0 |
 | Constellation figures and art | Stellarium western sky culture (npm `@found-in-space/stellarium-skycultures-western`); illustrations by Johan Meuris | CC BY-SA; art under the Free Art License |
 | Proper motions | XEphem catalogue in pyephem | LGPL |
 | Long-term precession | pyerfa (ERFA) `ltpb` | BSD-3 |
 | Planets, Delta T, eclipses | Astronomy Engine | MIT |
-| Milky Way | Procedural, placed with the IAU galactic transform | ours |
+| Milky Way | Photograph by ESO / S. Brunier with 2.1 million stars of AT-HYG (magnitude 10 to 12.6) in it, see Image credits | CC BY 4.0, CC BY-SA 4.0 |
 | World map | world-atlas (Natural Earth) | ISC / public domain |
 | Sky moments | Curated in `events.json`, each with sources; eclipse and solstice times computed with Astronomy Engine | ours |
 | Paleogeography | Merdith et al., Earth-Science Reviews 214 (2021), served by gws.gplates.org; baked into `paleo.json` | CC BY 4.0 |
@@ -200,5 +201,8 @@ City glow is a modelled educational estimate (Walker's law from bundled city pop
 
 ## Image credits
 
-- Milky Way: ESO / S. Brunier, "The Milky Way panorama" (eso0932a), CC BY 4.0, reprojected from galactic to J2000 equatorial coordinates, with the point stars suppressed by a multi-scale filter (scripts/build_milkyway.py) so the dust lanes, star clouds and nebulae stay sharp at 8192 × 4096 (web/public/data/milkyway.jpg). The catalogue stars are the only star layer.
+- Milky Way: ESO / S. Brunier, "The Milky Way panorama" (eso0932a), CC BY 4.0, 8192 × 4096. `scripts/build_milkyway.py` takes the blurred stars out and brings it from galactic to J2000 coordinates. `scripts/build_deep.py --photo` then does three things:
+  - It turns the photograph by 3.8°. The bright stars had left faint blurs in it, and they lay next to the real stars. After the turn 52 of them lie on their catalogue places to 0.11° (rms), so the dust lanes are where they belong.
+  - It fills in those blurs. In 14,000 years Vega moves more than a degree and would leave its own ghost behind.
+  - It adds 2.1 million stars too faint to draw one by one where they are, and brings back the contrast of the dust lanes.
 - Evidence photographs: NASA Image and Video Library, credited on each card.

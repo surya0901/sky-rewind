@@ -188,6 +188,7 @@ async function boot() {
   const engine = new SkyEngine(document.getElementById("sky")!, catalog, new Uint16Array(linesBin), cons, mw, polePath);
   Promise.all([new THREE.TextureLoader().loadAsync(asset("/data/art.webp")), fetch("/data/art.json").then((r) => r.json())])
     .then(([tex, data]) => engine.setArt(tex, data)).catch(() => null);
+  fetch(asset("/data/deep.bin")).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject())).then((d) => engine.addDeepStars(d)).catch(() => null);
   const app = new App(engine, ltp, events, catalog, cons);
   (window as unknown as Record<string, unknown>).skyrewind = { engine, app };
   app.start();
@@ -399,6 +400,7 @@ class App {
     this.engine.fov = Math.min(100, alt * 2 + 5);
     this.engine.streakCut = 5.5;
     this.engine.gain = 1.3;
+    this.engine.exposure = 10.4;
     history.replaceState(null, "", "#journey");
     document.body.classList.add("journey");
   }
@@ -410,6 +412,7 @@ class App {
     document.body.classList.remove("journey", "still");
     this.engine.northStar = this.engine.clear = null;
     this.engine.gain = 1;
+    this.engine.exposure = 0;
     const place = this.scene.place;
     this.go({ place, ...nowAt(place) });
     this.engine.streakCut = 2.3;

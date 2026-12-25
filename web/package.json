@@ -14,7 +14,8 @@
     "test:comets": "tsx tests/comets.test.ts",
     "test:paleo": "tsx tests/paleo.test.ts",
     "test:landscape": "tsx tests/landscape.test.ts",
-    "test": "npm run test:astro && npm run test:horizons && npm run test:comets && npm run test:paleo && npm run test:landscape"
+    "test:deep": "tsx tests/deep.test.ts",
+    "test": "npm run test:astro && npm run test:horizons && npm run test:comets && npm run test:paleo && npm run test:landscape && npm run test:deep"
   },
   "dependencies": {
     "@photostructure/tz-lookup": "^11.6.0",

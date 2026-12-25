@@ -136,6 +136,10 @@ export class SkyEngine {
   yaw = 0; // radians, 0 = north
   pitch = THREE.MathUtils.degToRad(28);
   fov = 70;
+  private deepMat2!: THREE.ShaderMaterial;
+  private deepStars: THREE.Points | null = null;
+  /** Magnitude down to which a long exposure would show stars. 0 is the eye. */
+  exposure = 0;
   private targetYaw: number | null = null;
   private targetPitch: number | null = null;
 
@@ -220,21 +224,16 @@ export class SkyEngine {
     this.common = common;
     // ---- dome
     milkyWay.wrapS = THREE.RepeatWrapping;
-    // the ESO photograph carries fine star detail: mipmaps keep it smooth when zoomed out
+    // smaller copies keep the fine grain of the photograph from flickering when it is seen from afar
     milkyWay.minFilter = THREE.LinearMipmapLinearFilter;
     milkyWay.generateMipmaps = true;
-    milkyWay.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
-    // The photograph wraps round the sky. With smaller copies of it, the place where its two ends meet shows as a dotted line.
-    milkyWay.generateMipmaps = false;
-    milkyWay.minFilter = THREE.LinearFilter;
-    milkyWay.wrapS = THREE.RepeatWrapping;
     this.domeMat = new THREE.ShaderMaterial({
       vertexShader: domeVert,
       fragmentShader: domeFrag,
       side: THREE.BackSide,
       depthWrite: false,
       uniforms: {
-        uM: common.uM, uMilkyWay: { value: milkyWay }, uMilkyWayOn: { value: 1 },
+        uM: common.uM, uMilkyWay: { value: milkyWay }, uMilkyWayOn: { value: 1 }, uSoft: { value: 0 },
         uSun: { value: new THREE.Vector3(0, -1, 0) }, uMoon: { value: new THREE.Vector3(0, -1, 0) }, uMoonGlow: { value: 0 },
         uDay: { value: 0 }, uEclipse: { value: 0 },
         uLight: { value: 0 }, uImpact: { value: 0 }, uImpactDir: { value: new THREE.Vector3(0, 0, -1) }, uRewind: { value: 0 }, uBelow: this.uBelow, uVeil: { value: 0 },
@@ -288,6 +287,8 @@ export class SkyEngine {
     const stars = new THREE.Points(starGeo, this.starMat);
     stars.frustumCulled = false;
     this.skyScene.add(stars);
+    this.deepMat2 = this.starMat.clone();
+    this.deepMat2.uniforms = { ...this.starMat.uniforms, uLimitMag: { value: 6.5 } };
 
     // ---- streaks: a segment per star from its previous to its current position
     {
@@ -334,7 +335,14 @@ export class SkyEngine {
       // brighter stars get wider, softer trails: the same segments drawn again to each side, fading outward,
       // so every arc has a glowing core and a soft edge rather than a hard bar
       // only the brightest stars streak, as a handful of long luminous ribbons; the rest fade into the glow
-      for (const [px, cut, w, ax] of [1, 2, 3, 5, 7].flatMap((p, i) => [-p, p].flatMap((q) => [0, 1].map((a) => [q, [2.3, 2.3, 1.6, 1.0, 0.4][i], [0.6, 0.38, 0.22, 0.11, 0.05][i], a])))) {
+      const wider = Math.max(1, this.renderer.getPixelRatio() / 2);
+      // [pixels to the side, down to which magnitude, how bright]. On a sharper screen the same width takes more lines
+      const sides: [number, number, number][] = [[1, 2.3, 0.6], [2, 2.3, 0.38], [3, 1.6, 0.22], [5, 1.0, 0.11], [7, 0.4, 0.05]];
+      const passes = wider === 1 ? sides : Array.from({ length: Math.round(7 * wider) }, (_, i): [number, number, number] => {
+        const [, cut, w] = sides.find(([px]) => px >= (i + 1) / wider - 1e-6)!;
+        return [i + 1, cut, w];
+      });
+      for (const [px, cut, w, ax] of passes.flatMap(([p, cut, w]) => [-p, p].flatMap((q) => [0, 1].map((a) => [q, cut, w, a])))) {
         const m = this.streakMat.clone();
         m.uniforms = { ...this.streakMat.uniforms, uOff: { value: new THREE.Vector2(0, px) }, uMagCut: { value: cut }, uWeight: { value: w } };
         const l = new THREE.LineSegments(gWide, m);
@@ -342,6 +350,22 @@ export class SkyEngine {
         l.userData.px = px;
         l.userData.ax = ax;
         this.streaks.add(l);
+      }
+      // a line is one pixel wide. On a sharp screen that is a hair, so in the journey every trail is drawn twice more beside itself
+      for (const ax of [0, 1]) {
+        const m = this.streakMat.clone();
+        m.uniforms = { ...this.streakMat.uniforms, uOff: { value: new THREE.Vector2() }, uWeight: { value: 0.8 } };
+        const l = new THREE.LineSegments(g, m);
+        l.frustumCulled = false;
+        l.userData = { px: 1, ax, all: true };
+        this.streaks.add(l);
+        if (wider > 1.4) {
+          const other = new THREE.LineSegments(g, m.clone());
+          (other.material as THREE.ShaderMaterial).uniforms = { ...m.uniforms, uOff: { value: new THREE.Vector2() } };
+          other.frustumCulled = false;
+          other.userData = { px: -1, ax, all: true };
+          this.streaks.add(other);
+        }
       }
     }
 
@@ -879,6 +903,23 @@ export class SkyEngine {
     this.targetPitch = THREE.MathUtils.clamp(Math.max(alt, 0.12), -0.15, Math.PI / 2 - 0.05);
   }
 
+  /** 300,000 more real stars, down to magnitude 10. They come after the first view, see scripts/build_deep.py. */
+  addDeepStars(file: ArrayBuffer) {
+    const n = file.byteLength / 14, at = new Int16Array(file, 0, n * 3), move = new Int16Array(file, n * 6, n * 3);
+    const mag = new Uint8Array(file, n * 12, n), bv = new Uint8Array(file, n * 13, n);
+    const pm = Float32Array.from(move, (v) => (v / 32767) * 5e-5), seed = Float32Array.from({ length: n * 3 }, () => Math.random() * 2 - 1);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(Float32Array.from(at, (v) => v / 32767), 3));
+    g.setAttribute("aPM", new THREE.BufferAttribute(pm, 3));
+    g.setAttribute("aSeed", new THREE.BufferAttribute(seed, 3));
+    g.setAttribute("aMag", new THREE.BufferAttribute(Float32Array.from(mag, (v) => v / 25), 1));
+    g.setAttribute("aBV", new THREE.BufferAttribute(Float32Array.from(bv, (v) => v / 90 - 0.5), 1));
+    g.setAttribute("aYoung", new THREE.BufferAttribute(new Float32Array(n), 1));
+    this.deepStars = new THREE.Points(g, this.deepMat2);
+    this.deepStars.frustumCulled = false;
+    this.skyScene.add(this.deepStars);
+  }
+
   lookAtAltAz(alt: number, az: number) {
     this.lookAt(altAzToWorld(alt, az));
   }
@@ -1022,6 +1063,9 @@ export class SkyEngine {
     u.uScatter.value = s.scatter;
     u.uLimitMag.value = s.limitMag + this.zoomBoost * 0.7;
     u.uHideYoung.value = s.hideYoung ? 1 : 0;
+    const deepest = Math.max(u.uLimitMag.value, this.exposure);
+    this.deepMat2.uniforms.uLimitMag.value = deepest;
+    if (this.deepStars) this.deepStars.visible = deepest > 6.4 && s.scatter === 0;
     u.uFovScale.value = fovScale;
     u.uRewind.value = this.rewind;
     this.domeMat.uniforms.uRewind.value = this.rewind;
@@ -1045,13 +1089,16 @@ export class SkyEngine {
     }
     this.lineMat.uniforms.uYears.value = u.uYears.value;
     this.lineMat.uniforms.uScatter.value = s.scatter;
-    this.lineMat.uniforms.uOpacity.value = (this.gain > 1 ? 0.5 : 0.26) * (1 - 0.35 * s.day) * (s.scatter > 0 ? 0 : 1) * (1 - this.quiet);
+    // a line is one pixel wide, so on a sharper screen it needs more light to be seen
+    this.lineMat.uniforms.uOpacity.value = Math.min(1, (this.gain > 1 ? 0.5 : 0.26) * Math.max(1, this.renderer.getPixelRatio() / 2.2)) * (1 - 0.35 * s.day) * (s.scatter > 0 ? 0 : 1) * (1 - this.quiet);
     this.lines.visible = this.layers.constellations;
     this.pole.visible = this.layers.poleTrack;
     this.domeMat.uniforms.uSun.value.copy(s.frame.sunWorld);
     this.domeMat.uniforms.uDay.value = s.day;
     this.domeMat.uniforms.uEclipse.value = s.eclipse;
     this.domeMat.uniforms.uMilkyWayOn.value = this.layers.milkyWay ? 1 : 0;
+    const photoWidth = (this.domeMat.uniforms.uMilkyWay.value.image as { width: number }).width;
+    this.domeMat.uniforms.uSoft.value = Math.max(0, Math.log2(((photoWidth / 360) * this.camera.fov) / this.rtSky.height));
 
     // bodies
     const P = this.bodyGeo.getAttribute("position") as THREE.BufferAttribute;
@@ -1242,6 +1289,7 @@ export class SkyEngine {
     for (const c of this.streaks.children) {
       const m = (c as THREE.LineSegments).material as THREE.ShaderMaterial;
       const px = c.userData.px as number;
+      if (c.userData.all) c.visible = this.streakCut > 3 && this.renderer.getPixelRatio() >= 1.5;
       // thicken in both screen directions, so a curving trail is equally wide all the way round
       const ax = c.userData.ax as number;
       m.uniforms.uOff.value.set((ax === 0 ? px * 2 : 0) / this.rtSky.width, (ax === 1 ? px * 2 : 0) / this.rtSky.height);
@@ -1532,7 +1580,8 @@ export class SkyEngine {
       const bw = text.length * (cls === "constellation" ? 13 : 7) + 14, bh = 20;
       const box: [number, number, number, number] = centred ? [x - bw / 2, y - bh / 2, x + bw / 2, y + bh / 2] : [x + 4, y + 2, x + 4 + bw, y + 2 + bh];
       if (!must && taken.some((t) => box[0] < t[2] && box[2] > t[0] && box[1] < t[3] && box[3] > t[1])) return;
-      taken.push(box);
+      // the north star is written larger and gets some room around it
+      taken.push(cls === "north" ? [box[0] - 8, box[1] - 16, box[2] + text.length * 1.4, box[3] + 14] : box);
       const el = this.labelAt(k++);
       el.textContent = text;
       el.className = `sky-label ${cls}`;

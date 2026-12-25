@@ -38,6 +38,7 @@ export const starVert = /* glsl */ `
   uniform float uMotion;     // 0..1 how fast the sky is wheeling: the trails carry the light instead of the points
   varying vec3 vColor;
   varying float vAlpha;
+  varying float vCore;
 
   vec3 bvColor(float bv) {
     // muted stellar palette: blue-white through white to warm amber
@@ -54,14 +55,16 @@ export const starVert = /* glsl */ `
     gl_Position = projectionMatrix * mv;
 
     float flux = pow(10.0, -0.4 * (aMag - 1.0));
-    float size = clamp(3.4 + 5.2 * pow(flux, 0.4), 3.4, 18.0);
-    gl_PointSize = size * uPixelRatio * uFovScale * (1.0 - 0.3 * uRewind);
+    // a faint star is a point, not a small cloud: it gets smaller and keeps its light
+    float size = clamp(1.7 + 8.4 * pow(flux, 0.4), 1.7, 22.0);
+    gl_PointSize = max(2.0, size * uPixelRatio * uFovScale) * (1.0 - 0.3 * uRewind);
 
     float vis = 1.0 - smoothstep(uLimitMag - 0.6, uLimitMag + 0.6, aMag);
     // atmospheric extinction near the horizon
     float ext = smoothstep(-0.01, 0.22, dir.y);
     float young = mix(1.0, 1.0 - aYoung, uHideYoung);
-    vAlpha = clamp(pow(flux, 0.4) * 1.45, 0.26, 2.6) * vis * (dir.y > -0.02 ? mix(0.25, 1.0, max(ext, uBelow)) : uBelow * (uBelow < 0.99 ? mix(1.0, 0.04, smoothstep(-0.42, -0.06, dir.y)) : 1.0)) * young;
+    float faint = aMag < 6.5 ? 0.38 + 0.12 * (6.5 - aMag) : 0.38 * pow(10.0, -0.26 * (aMag - 6.5));
+    vAlpha = min(max(pow(flux, 0.4) * 1.7, min(faint, 0.8)), 3.4) * vis * (dir.y > -0.02 ? mix(0.25, 1.0, max(ext, uBelow)) : uBelow * (uBelow < 0.99 ? mix(1.0, 0.04, smoothstep(-0.42, -0.06, dir.y)) : 1.0)) * young;
     // scintillation: gentle overhead, stronger through the thick air near the horizon
     float low = 1.0 - smoothstep(0.0, 0.55, dir.y);
     // three slow, unrelated waves per star, so no two stars breathe together and nothing repeats visibly
@@ -75,6 +78,8 @@ export const starVert = /* glsl */ `
     vAlpha *= 1.0 + (tw * (0.16 + 0.30 * low) + glint * (0.35 + 0.55 * bright)) * (1.0 - uRewind);
     gl_PointSize *= 1.0 + glint * 0.22 * bright * (1.0 - uRewind);
     vAlpha *= (1.0 - 0.35 * uRewind) * (1.0 - 0.92 * uMotion);
+    // on a few pixels the core has to fill the point, on many it can be tight
+    vCore = mix(3.2, 20.0, smoothstep(2.5, 22.0, gl_PointSize));
     // extinction reddens light low in the sky
     vColor = bvColor(aBV) * mix(vec3(1.0, 0.80, 0.66), vec3(1.0), ext);
     vColor = mix(vColor, vec3(0.62, 0.78, 1.0), 0.5 * uRewind);
@@ -84,11 +89,13 @@ export const starVert = /* glsl */ `
 export const starFrag = /* glsl */ `
   varying vec3 vColor;
   varying float vAlpha;
+  varying float vCore;
   void main() {
     vec2 p = gl_PointCoord - 0.5;
     float r2 = dot(p, p) * 4.0;
-    float core = exp(-r2 * 9.0);
-    float halo = exp(-r2 * 2.6) * 0.22;
+    // a hard bright core with a thin glow around it
+    float core = exp(-r2 * vCore);
+    float halo = exp(-r2 * 3.4) * 0.15;
     float a = (core + halo) * vAlpha;
     if (a < 0.003) discard;
     // additive blending multiplies by alpha, so send alpha 1 to keep brightness linear
@@ -210,6 +217,7 @@ export const domeFrag = /* glsl */ `
   uniform mat3 uM;
   uniform sampler2D uMilkyWay;
   uniform float uMilkyWayOn;
+  uniform float uSoft;        // how much of the photograph fits into one pixel, as a mipmap level
   uniform vec3 uSun;          // world direction
   uniform vec3 uMoon;         // world direction
   uniform float uMoonGlow;    // 0..1, moon altitude x phase
@@ -295,11 +303,13 @@ export const domeFrag = /* glsl */ `
     // dust lanes, star clouds and the red glow of hydrogen where they really are
     // the photograph has had its point stars removed (scripts: star-removing opening filter), so it adds
     // only diffuse light, dust lanes and gas: the catalogue stars stay the one authoritative star layer
-    vec3 photo = texture2D(uMilkyWay, uv).rgb;
+    // The level is chosen here and not by the graphics card, which would see a jump where the photograph's ends meet.
+    // While the sky wheels a softer copy is read, or its fine grain leaves a row of dots.
+    vec3 photo = texture2DLodEXT(uMilkyWay, uv, uSoft + 3.4 * smoothstep(0.02, 0.3, uRewind)).rgb;
     float speck = 1.0;
     photo = max(photo - 0.034, 0.0) * 1.05;              // lift off the photograph's background floor
     float lum = dot(photo, vec3(0.30, 0.59, 0.11));
-    photo = max(mix(vec3(lum), photo, 1.5), 0.0);         // bring back the colour of the gas clouds
+    photo = max(mix(vec3(lum), photo, 1.35), 0.0);         // bring back the colour of the gas clouds
     photo *= vec3(1.06, 0.97, 1.0);                        // hydrogen red, as long exposures record it
     float mw = clamp(lum * 3.0, 0.0, 1.0);
     float dark = (1.0 - 0.82 * dayK) * (1.0 - uMoonGlow * 0.6);
