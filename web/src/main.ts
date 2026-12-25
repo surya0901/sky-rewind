@@ -61,8 +61,19 @@ interface Params {
   paleo?: [number, number] | null; // where this spot sat, for ages over a million years
 }
 
-/** The journey: how far, how long it takes, how far the sky turns, how long a trail lasts. */
-const JOURNEY = { years: 10000, seconds: 20, bend: 1.6, turn: 3.6, trail: 0.75 };
+/**
+ * The stops of the journey. The sky stands still at each one, then half a turn of it leads to the next. After three
+ * half turns against the clock and one with it, the last stop runs into the first. Each has another star at the pole.
+ */
+const STOPS: { year: number; star: string; turn: number; seconds: number }[] = [
+  { year: CURRENT_YEAR, star: "Polaris", turn: 1, seconds: 3.6 },
+  { year: -2799, star: "Thuban", turn: 1, seconds: 3.6 },
+  { year: -11999, star: "Vega", turn: -1, seconds: 4.4 },
+  { year: 7500, star: "Alderamin", turn: 1, seconds: 3.6 },
+];
+/** How long the sky stands still, and how long a trail of light lasts, in seconds. */
+const LOOK = 5;
+const TRAIL = 0.75;
 /** How fast the equinox runs along the ecliptic, in radians a year. */
 const PRECESSION = 2.438e-4;
 
@@ -354,14 +365,17 @@ class App {
 
   // ------------------------------------------------------------ the journey
   /**
-   * Back ten thousand years, forward ten thousand past today, and round again, without a stop. The stars turn
-   * about the pole as they do in a long exposure, against the clock into the past and with it into the future.
-   * Precession and each star's own motion are computed for every frame.
+   * A look at four skies, one place, thousands of years apart. In between, the stars turn about the pole as they do
+   * in a long exposure, against the clock into the past and with it into the future. Precession and each star's own
+   * motion are computed for every frame.
    */
-  private journey: { t: number; pace: number; view: [number, number, number] } | null = null;
+  private journey: { t: number; stop: number; turned: number; view: [number, number, number] } | null = null;
+
+  private dusk = 0;
 
   startJourney() {
     if (this.journey) return;
+    this.dusk = 0;
     if (this.demo) this.stopDemo();
     this.stopTour();
     this.endShow(false);
@@ -375,7 +389,7 @@ class App {
     this.scene = { place, ...nowAt(place) };
     this.current = derive(this.scene);
     const view: [number, number, number] = [this.engine.yaw, this.engine.pitch, this.engine.fov];
-    this.journey = { t: 0, pace: 0, view };
+    this.journey = { t: 0, stop: 0, turned: 0, view };
     this.engine.resetSlide();
     this.prevSlide = 0;
     this.engine.captureSlideAxis(place.lat);
@@ -384,6 +398,7 @@ class App {
     this.engine.lookAtAltAz(alt, place.lat >= 0 ? 0 : 180);
     this.engine.fov = Math.min(100, alt * 2 + 5);
     this.engine.streakCut = 5.5;
+    this.engine.gain = 1.3;
     history.replaceState(null, "", "#journey");
     document.body.classList.add("journey");
   }
@@ -392,7 +407,9 @@ class App {
     if (!this.journey) return;
     const [yaw, pitch, fov] = this.journey.view;
     this.journey = null;
-    document.body.classList.remove("journey");
+    document.body.classList.remove("journey", "still");
+    this.engine.northStar = this.engine.clear = null;
+    this.engine.gain = 1;
     const place = this.scene.place;
     this.go({ place, ...nowAt(place) });
     this.engine.streakCut = 2.3;
@@ -402,21 +419,32 @@ class App {
 
   private stepJourney(dt: number): Params {
     const j = this.journey!;
-    // it sets off gently
-    j.pace = Math.min(1, j.pace + dt / 2.4);
-    j.t += dt * smooth(0, 1, j.pace);
-    const x = (TAU * j.t) / JOURNEY.seconds;
-    // a wave with slightly flat crests, so it lingers at both ends: 1 is the furthest past, -1 the furthest future
-    const f = (Math.sin(x) + Math.sin(3 * x) / 18) * (18 / 17);
-    const years = (JOURNEY.years * Math.sinh(JOURNEY.bend * f)) / Math.sinh(JOURNEY.bend);
+    j.t += dt;
+    let here = STOPS[j.stop];
+    if (j.t >= LOOK + here.seconds) {
+      j.t -= LOOK + here.seconds;
+      j.turned += here.turn;
+      j.stop = (j.stop + 1) % STOPS.length;
+      here = STOPS[j.stop];
+    }
+    const next = STOPS[(j.stop + 1) % STOPS.length];
+    // from rest to rest, without a jolt at either end
+    const s = Math.max(0, j.t - LOOK) / here.seconds;
+    const e = s * s * s * (s * (6 * s - 15) + 10);
     const now = derive(this.scene);
+    const epoch = here.year + (next.year - here.year) * e;
     // The hour angle follows the equinox, so the same stars stay up. What is left of precession is what it
     // really does to a night: the point the sky turns about wanders among the stars.
-    const p: Params = { ...now, epoch: now.epoch - years, H: now.H - years * PRECESSION, bodies: null, jd: null, comets: [], minors: [] };
-    p.era = eraOf(p.epoch);
-    this.engine.slide = JOURNEY.turn * f;
-    this.bigYear(Math.round(p.epoch));
-    this.timeline.place(p.epoch);
+    const p: Params = { ...now, epoch, H: now.H + (epoch - now.epoch) * PRECESSION, bodies: null, jd: null, comets: [], minors: [] };
+    p.era = eraOf(epoch);
+    this.engine.slide = Math.PI * (j.turned + here.turn * e);
+    const still = s === 0;
+    this.engine.northStar = still ? here.star : null;
+    const small = Math.min(innerWidth, innerHeight) * 0.25;
+    this.engine.clear = [innerWidth / 2 - small, innerHeight * 0.81 - small * 0.45, innerWidth / 2 + small, innerHeight];
+    document.body.classList.toggle("still", still);
+    this.bigYear(Math.round(epoch));
+    this.timeline.place(epoch);
     this.current = p;
     return p;
   }
@@ -564,7 +592,9 @@ class App {
       }
     } else if (this.journey) {
       p = this.stepJourney(dt);
-      nightLock = smooth(0, 0.6, this.journey.pace);
+      // night falls in the first second
+      this.dusk = Math.min(1, this.dusk + dt);
+      nightLock = smooth(0, 1, this.dusk);
     } else {
       if (this.playing) {
         this.scene.hour += (dt * 900) / 3600; // 15 minutes per second
@@ -600,8 +630,10 @@ class App {
     if (this.glow < 0.004) this.glow = 0;
     this.engine.rewind = this.glow;
     // a trail lasts about a second in the journey, on every screen
-    this.engine.trailBoost = this.journey ? Math.exp(-dt / JOURNEY.trail) * smooth(0, 0.1, this.glow) : 0.978 * Math.min(1, this.glow * 1.5);
-    this.engine.quiet = this.glow > 0.1 || this.travel || this.journey ? 1 : 0;
+    this.engine.trailBoost = this.journey ? Math.exp(-dt / TRAIL) * smooth(0, 0.1, this.glow) : 0.978 * Math.min(1, this.glow * 1.5);
+    // at a stop of the journey the figures fade in, and out again before it goes on
+    if (this.journey) this.engine.quiet = clamp01(this.engine.quiet + (this.engine.northStar && this.journey.t > 0.4 && this.journey.t < LOOK - 0.7 ? -dt : dt * 1.6));
+    else this.engine.quiet = this.glow > 0.1 || this.travel ? 1 : 0;
     this.sound.scrub(this.travel ? 0 : this.glow);
     nightLock = Math.max(nightLock, Math.min(1, this.glow * 2));
     if (sliding) p = { ...p, bodies: null, jd: null, comets: [], minors: [] };
@@ -2421,6 +2453,9 @@ function ease(t: number) {
 function smooth(a: number, b: number, x: number) {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
+}
+function clamp01(x: number) {
+  return Math.min(1, Math.max(0, x));
 }
 function capital(s: string) {
   return s.charAt(0).toUpperCase() + s.slice(1);

@@ -163,6 +163,12 @@ export class SkyEngine {
   /** extra rotation of the whole sky while time is rewinding: radians about slideAxis */
   slide = 0;
   slideAxis = new THREE.Vector3(0, 1, 0);
+  /** the star nearest the pole, named even in a wide view */
+  northStar: string | null = null;
+  /** a part of the screen that names keep out of, in pixels: left, top, right, bottom */
+  clear: [number, number, number, number] | null = null;
+  /** larger stars and clearer figures, for a wide view that is there to be looked at */
+  gain = 1;
   /** the faintest star that leaves a trail: more of them turn the sky into a long exposure */
   streakCut = 2.3;
   /** 0..1 blue glow and brighter stars during the rewind */
@@ -218,6 +224,10 @@ export class SkyEngine {
     milkyWay.minFilter = THREE.LinearMipmapLinearFilter;
     milkyWay.generateMipmaps = true;
     milkyWay.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+    // The photograph wraps round the sky. With smaller copies of it, the place where its two ends meet shows as a dotted line.
+    milkyWay.generateMipmaps = false;
+    milkyWay.minFilter = THREE.LinearFilter;
+    milkyWay.wrapS = THREE.RepeatWrapping;
     this.domeMat = new THREE.ShaderMaterial({
       vertexShader: domeVert,
       fragmentShader: domeFrag,
@@ -1001,7 +1011,7 @@ export class SkyEngine {
       this.camera.rotateY(this.yaw + this.shake.x);
       this.camera.rotateX(this.pitch + this.shake.y);
     }
-    const fovScale = THREE.MathUtils.clamp(Math.pow(70 / this.camera.fov, 0.5), 0.8, 1.9);
+    const fovScale = THREE.MathUtils.clamp(Math.pow(70 / this.camera.fov, 0.5), 0.8, 1.9) * this.gain;
 
     // shared uniforms
     this.time += dt;
@@ -1035,7 +1045,7 @@ export class SkyEngine {
     }
     this.lineMat.uniforms.uYears.value = u.uYears.value;
     this.lineMat.uniforms.uScatter.value = s.scatter;
-    this.lineMat.uniforms.uOpacity.value = 0.26 * (1 - 0.35 * s.day) * (s.scatter > 0 ? 0 : 1) * (1 - this.quiet);
+    this.lineMat.uniforms.uOpacity.value = (this.gain > 1 ? 0.5 : 0.26) * (1 - 0.35 * s.day) * (s.scatter > 0 ? 0 : 1) * (1 - this.quiet);
     this.lines.visible = this.layers.constellations;
     this.pole.visible = this.layers.poleTrack;
     this.domeMat.uniforms.uSun.value.copy(s.frame.sunWorld);
@@ -1504,6 +1514,7 @@ export class SkyEngine {
     const h = this.host.clientHeight;
     // labels are placed in priority order and a later one is dropped if it would sit on an earlier one
     const taken: [number, number, number, number][] = [];
+    if (this.clear) taken.push(this.clear);
     // keep sky names off the place, date and buttons at the top of the screen
     const hr = this.host.getBoundingClientRect();
     for (const sel of ["#place", "#date", "#clock", "#ground", "#context", "#darksky-badge", ".title-actions"]) {
@@ -1534,7 +1545,11 @@ export class SkyEngine {
     }
     if (this.layers.labels) for (const m of this.landscape.monuments) show(m.dir.clone().setY(Math.max(m.dir.y, 0.02)).normalize(), m.name, "monument", true);
     if (this.layers.poleTrack) show(s.frame.poleJ2000.clone().applyMatrix3(s.frame.M), "Celestial pole", "pole", true);
-    if (this.layers.labels && this.quiet < 0.3) {
+    if (this.northStar) {
+      const d = this.findTarget(this.northStar);
+      if (d) show(d, `${this.northStar}, the north star`, "north", true);
+    }
+    if (this.layers.labels && this.quiet < 0.98) {
       // planets first, then new stars and comets, then stars by brightness, then constellation names
       if (s.bodies && this.layers.planets) {
         for (const b of s.bodies) {

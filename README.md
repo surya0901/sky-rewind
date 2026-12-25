@@ -5,12 +5,21 @@ builders watched Thuban circle the pole, watch the guest star of 1054 blaze in T
 or see the sky over the Yucatan on the night the dinosaurs ended.
 
 **[Open it in the browser](https://surya0901.github.io/sky-rewind/)**, or go straight to
-[a journey through time](https://surya0901.github.io/sky-rewind/#journey), ten thousand years back and ten thousand ahead without a stop, or to
+[a journey through time](https://surya0901.github.io/sky-rewind/#journey) with four stops and four different north stars, or to
 [Halley's comet in 1066](https://surya0901.github.io/sky-rewind/#halley1066).
 
-[![Stars wheeling around the pole as the years roll by](docs/sky.jpg)](https://surya0901.github.io/sky-rewind/#journey)
+[![The sky of 12,000 BCE, with Vega as the north star](docs/sky.jpg)](https://surya0901.github.io/sky-rewind/#journey)
 
-In the journey the stars wheel around the pole as in a long exposure, one way into the past and the other into the future. Precession and the motion of each star are computed for every frame, so the point they turn about wanders among the stars, as the real pole does.
+The journey rests for five seconds at each sky, then the stars wheel around the pole as in a long exposure until the next one.
+
+| Year | North star | Its distance from the pole |
+|---|---|---|
+| 2026 | Polaris | 0.5° |
+| 2800 BCE | Thuban | 0.1° |
+| 12,000 BCE | Vega | 3.5° |
+| 7500 | Alderamin | 1.9° |
+
+Precession and the motion of each star are computed for every frame, so the point the stars turn about wanders among them, as the real pole does.
 
 HackPrinceton, Science + Discovery track.
 
